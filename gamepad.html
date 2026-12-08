@@ -1,0 +1,2084 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>TIM TAKSAKA — Gamepad</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script>
+    if (!window.mqtt) {
+      document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt/dist/mqtt.min.js"><\/script>');
+    }
+  </script>
+  <style>
+    :root {
+      --bg-outer: #070b14;
+      --bg-btn: #212a40;
+      --bg-btn-hover: #293552;
+      --border: #2c3854;
+      --text: #eef2ff;
+      --muted: #9aa7c2;
+      --green: #22c55e;
+      --red: #ef4444;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg-outer);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    .screen {
+      width: 100vw;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: radial-gradient(circle at 50% 35%, #121b33 0%, #090e1a 72%);
+      padding: env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) env(safe-area-inset-bottom) calc(8px + env(safe-area-inset-left));
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px;
+      font-size: 11px;
+      background: rgba(11, 16, 30, 0.85);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 12px;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .clock-box { line-height: 1.2; min-width: 72px; }
+    .clock-time { font-weight: 700; font-size: 12px; color: #f8fafc; }
+    .clock-date { font-size: 10px; color: var(--muted); }
+
+    .hw-flags {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 11px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .flag-item { display: inline-flex; align-items: center; gap: 3px; color: #e2e8f0; }
+    .ok-mark { color: #22c55e; font-weight: 800; }
+    .bad-mark { color: #ef4444; font-weight: 800; }
+
+    .temp-box { text-align: right; line-height: 1.2; min-width: 76px; font-size: 11px; font-weight: 600; }
+    .temp-hot { color: #f87171; }
+
+    .stage {
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(150px, 0.9fr) minmax(0, 1.15fr);
+      align-items: center;
+      gap: clamp(8px, 1.8vw, 18px);
+      padding: 8px 6px;
+      min-height: 0;
+    }
+
+    .stage.swapped .left-zone { order: 3; }
+    .stage.swapped .center-zone { order: 2; }
+    .stage.swapped .right-zone { order: 1; }
+
+    .pad-card {
+      width: 100%;
+      height: 100%;
+      max-height: 440px;
+      background: rgba(20, 28, 48, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(8px, 1.5vw, 18px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 14px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .dpad-grid, .face-grid {
+      display: grid;
+      grid-template-columns: repeat(3, clamp(46px, min(13.5vw, 16.5vh), 86px));
+      grid-template-rows: repeat(3, clamp(46px, min(13.5vw, 16.5vh), 86px));
+      gap: clamp(5px, 1vw, 10px);
+      align-items: center;
+      justify-items: center;
+    }
+
+    .dir-btn {
+      width: 100%;
+      height: 100%;
+      border-radius: 16px;
+      background: var(--bg-btn);
+      border: 1px solid var(--border);
+      color: #dbe4ff;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .dir-btn:hover { background: var(--bg-btn-hover); }
+    .dir-btn:active, .dir-btn.active { transform: scale(0.95); background: #1d4ed8; border-color: #60a5fa; }
+    .dir-arrow { font-size: clamp(13px, 2.5vw, 16px); line-height: 1; pointer-events: none; }
+    .dir-label { font-size: clamp(8.5px, 1.5vw, 10px); font-weight: 700; letter-spacing: 0.7px; color: #cbd5e1; pointer-events: none; }
+
+    .dpad-center {
+      width: clamp(26px, 5.5vw, 48px);
+      height: clamp(26px, 5.5vw, 48px);
+      border-radius: 50%;
+      background: rgba(11, 16, 30, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .center-zone {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      width: 100%;
+      max-width: 260px;
+      margin: 0 auto;
+    }
+
+    .pill-info {
+      background: rgba(24, 33, 56, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+      color: #e2e8f0;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 10.5px;
+      font-weight: 600;
+      text-align: center;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ip-pill {
+      background: rgba(16, 36, 58, 0.88);
+      border-color: rgba(74, 222, 128, 0.35);
+      color: #86efac;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10px;
+    }
+
+    .file-pill-btn {
+      cursor: pointer;
+      border-color: rgba(56, 189, 248, 0.42);
+      color: #bae6fd;
+    }
+
+    .file-pill-btn:hover {
+      background: rgba(30, 44, 74, 0.95);
+    }
+
+    .hotspot-pill { background: rgba(20, 27, 45, 0.72); border-color: rgba(148, 163, 184, 0.12); color: #9aa7c2; font-size: 10.5px; }
+    .hotspot-pill.alert { background: rgba(239, 68, 68, 0.22); border-color: rgba(248, 113, 113, 0.65); color: #fca5a5; }
+
+    .brand-title { margin-top: 1px; font-size: 12px; font-weight: 800; letter-spacing: 1.6px; color: #38bdf8; text-align: center; }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: rgba(20, 28, 48, 0.9);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+    .conn-dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+    .slider-card {
+      width: 100%;
+      background: rgba(20, 28, 48, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+      border-radius: 12px;
+      padding: 5px 10px;
+    }
+
+    .slider-top { display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 600; color: #cbd5e1; margin-bottom: 2px; }
+    .slider-top strong { color: #f8fafc; font-size: 11px; }
+    input[type="range"] { width: 100%; height: 5px; accent-color: #3b82f6; cursor: pointer; margin: 2px 0; }
+
+    .center-actions {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      width: 100%;
+    }
+
+    .swap-btn, .chart-btn, .wifi-setup-btn {
+      background: rgba(24, 33, 56, 0.92);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      color: #e2e8f0;
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .chart-btn {
+      border-color: rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+
+    .wifi-setup-btn {
+      border-color: rgba(250, 204, 21, 0.45);
+      color: #fde047;
+    }
+
+    .chart-btn:hover, .swap-btn:hover, .wifi-setup-btn:hover {
+      background: rgba(37, 51, 86, 0.95);
+    }
+
+    .face-btn {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background: var(--bg-btn);
+      border: 2px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    .face-btn:active, .face-btn.active { transform: scale(0.94); background: #1e2b47; }
+    .face-btn.tri { border-color: #22c55e; color: #4ade80; }
+    .face-btn.sqr { border-color: #ec4899; color: #f472b6; }
+    .face-btn.cir { border-color: #f87171; color: #fca5a5; }
+    .face-btn.crs { border-color: #3b82f6; color: #60a5fa; }
+    .face-glyph { font-size: clamp(15px, 2.8vw, 20px); font-weight: 700; line-height: 1; pointer-events: none; }
+    .face-label { font-size: clamp(8px, 1.4vw, 9.5px); font-weight: 700; letter-spacing: 0.6px; color: #cbd5e1; pointer-events: none; }
+
+    .mqtt-drawer {
+      position: fixed;
+      left: 50%;
+      bottom: 10px;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: none;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      z-index: 40;
+      max-width: 96vw;
+    }
+
+    .mqtt-drawer.open { display: flex; }
+    .mqtt-drawer input {
+      background: #090e1a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 6px 9px;
+      font-size: 13px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .mqtt-drawer button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .chart-modal {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 9, 18, 0.84);
+      backdrop-filter: blur(4px);
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+    }
+
+    .chart-modal.open {
+      display: flex;
+    }
+
+    .chart-card {
+      width: 100%;
+      max-width: 780px;
+      max-height: 95dvh;
+      background: #10182b;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      border-radius: 18px;
+      padding: 11px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65);
+    }
+
+    .chart-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chart-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .chart-legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #cbd5e1;
+    }
+
+    .legend-swatch {
+      width: 12px;
+      height: 3px;
+      border-radius: 999px;
+    }
+
+    .chart-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .chart-action-btn {
+      background: rgba(30, 41, 59, 0.95);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .chart-action-btn.primary-btn {
+      background: #2563eb;
+      border-color: #60a5fa;
+      color: #ffffff;
+    }
+
+    .chart-action-btn.danger-btn {
+      background: rgba(239, 68, 68, 0.18);
+      border-color: rgba(248, 113, 113, 0.55);
+      color: #fca5a5;
+    }
+
+    .chart-action-btn.live-active {
+      background: rgba(34, 197, 94, 0.2);
+      border-color: rgba(74, 222, 128, 0.6);
+      color: #86efac;
+    }
+
+    .chart-action-btn.close-btn {
+      background: rgba(239, 68, 68, 0.2);
+      border-color: rgba(248, 113, 113, 0.5);
+      color: #fca5a5;
+    }
+
+    .chart-query-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 5px 8px;
+      font-size: 11px;
+    }
+
+    .chart-query-label {
+      color: #cbd5e1;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .chart-time-input {
+      background: #080d19;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 7px;
+      padding: 4px 8px;
+      font-size: 12px;
+      width: 118px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .chart-query-status {
+      margin-left: auto;
+      color: #93c5fd;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+
+    .chart-canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: clamp(165px, 39dvh, 280px);
+      background: #080d19;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 12px;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    #tempChartCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      top: 10px;
+      left: 52px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(125, 211, 252, 0.45);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 11px;
+      line-height: 1.4;
+      color: #f8fafc;
+      pointer-events: none;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      z-index: 5;
+      display: none;
+      max-width: calc(100% - 64px);
+    }
+
+    .chart-tooltip.visible {
+      display: block;
+    }
+
+    .chart-tooltip-time {
+      font-weight: 800;
+      color: #7dd3fc;
+      margin-bottom: 2px;
+    }
+
+    .chart-inspect-bar {
+      min-height: 24px;
+      padding: 4px 10px;
+      border-radius: 9px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(56, 189, 248, 0.25);
+      font-size: 11px;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chart-scroll-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    .chart-scroll-row input[type="range"] {
+      flex: 1;
+      margin: 0;
+    }
+
+    .chart-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--muted);
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .log-body-grid {
+      display: grid;
+      grid-template-columns: minmax(205px, 0.88fr) minmax(0, 1.32fr);
+      gap: 8px;
+      min-height: 0;
+      height: clamp(200px, 48dvh, 340px);
+    }
+
+    @media (max-width: 640px) {
+      .log-body-grid {
+        grid-template-columns: 1fr;
+        height: auto;
+      }
+      .log-file-list {
+        max-height: 120px;
+      }
+      .log-content-box {
+        height: 165px;
+      }
+    }
+
+    .log-file-list {
+      background: #080d19;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 12px;
+      padding: 6px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .log-file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 9px;
+      background: rgba(20, 28, 48, 0.8);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .log-file-item.selected {
+      background: rgba(37, 99, 235, 0.25);
+      border-color: #60a5fa;
+    }
+
+    .log-file-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .log-checkbox {
+      width: 15px;
+      height: 15px;
+      accent-color: #ef4444;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .log-file-name {
+      font-weight: 700;
+      color: #f8fafc;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .log-file-sub {
+      font-size: 9.5px;
+      color: var(--muted);
+    }
+
+    .log-badge-active {
+      font-size: 9px;
+      font-weight: 800;
+      color: #86efac;
+      background: rgba(34, 197, 94, 0.16);
+      border: 1px solid rgba(74, 222, 128, 0.4);
+      border-radius: 999px;
+      padding: 1px 6px;
+      white-space: nowrap;
+    }
+
+    .log-content-box {
+      width: 100%;
+      height: 100%;
+      background: #080d19;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 12px;
+      padding: 10px 12px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #e2e8f0;
+      white-space: pre;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .log-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: #cbd5e1;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 10px;
+      padding: 6px 10px;
+    }
+
+    .landscape-guard {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 11, 20, 0.97);
+      z-index: 100;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      gap: 10px;
+    }
+
+    .landscape-icon {
+      font-size: 40px;
+      line-height: 1;
+      animation: rotateHint 1.8s ease-in-out infinite;
+    }
+
+    @keyframes rotateHint {
+      0%, 100% { transform: rotate(0deg); }
+      50% { transform: rotate(-90deg); }
+    }
+
+    .landscape-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #f8fafc;
+    }
+
+    .landscape-desc {
+      max-width: 290px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+    }
+
+    @media (orientation: portrait) {
+      .landscape-guard {
+        display: flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="landscapeGuard" class="landscape-guard">
+    <div class="landscape-icon">📱↻</div>
+    <div class="landscape-title">Wajib Mode Landscape</div>
+    <div class="landscape-desc">Putar HP ke posisi horizontal (landscape) untuk menggunakan gamepad TIM TAKSAKA.</div>
+  </div>
+
+  <div class="screen">
+    <div class="topbar">
+      <div class="clock-box">
+        <div id="uiTime" class="clock-time">--:--:--</div>
+        <div id="uiDate" class="clock-date">----/--/--</div>
+      </div>
+
+      <div class="hw-flags">
+        <span class="flag-item">SD <span id="stSD" class="bad-mark">✗</span></span>
+        <span class="flag-item">MLX <span id="stMLX" class="bad-mark">✗</span></span>
+        <span class="flag-item">RTC <span id="stRTC" class="bad-mark">✗</span></span>
+        <span class="flag-item">LED <span id="stLED" class="bad-mark">✗</span></span>
+        <span class="flag-item">WiFi <span id="stWiFi" class="bad-mark">✗</span></span>
+      </div>
+
+      <div class="temp-box">
+        <div id="uiTempObj">Obj: --.-°C</div>
+        <div id="uiTempAmb">Sek: --.-°C</div>
+      </div>
+    </div>
+
+    <div id="stage" class="stage">
+      <div class="pad-card left-zone">
+        <div class="dpad-grid">
+          <div></div>
+          <button class="dir-btn" data-dir="maju" type="button"><span class="dir-arrow">▲</span><span class="dir-label">MAJU</span></button>
+          <div></div>
+
+          <button class="dir-btn" data-dir="kiri" type="button"><span class="dir-arrow">◀</span><span class="dir-label">KIRI</span></button>
+          <div class="dpad-center" title="Tengah / Netral"></div>
+          <button class="dir-btn" data-dir="kanan" type="button"><span class="dir-arrow">▶</span><span class="dir-label">KANAN</span></button>
+
+          <div></div>
+          <button class="dir-btn" data-dir="mundur" type="button"><span class="dir-arrow">▼</span><span class="dir-label">MUNDUR</span></button>
+          <div></div>
+        </div>
+      </div>
+
+      <div class="center-zone">
+        <div id="uiFile" class="pill-info file-pill-btn" title="Tekan untuk melihat atau menghapus file log">File: -</div>
+        <div id="uiIp" class="pill-info ip-pill" title="IP ESP32 pada hotspot terhubung">IP: -</div>
+        <div id="uiHotspot" class="pill-info hotspot-pill">Hotspot belum ditemukan</div>
+        <div class="brand-title">TIM TAKSAKA</div>
+
+        <div id="connToggleBtn" class="conn-pill" title="Klik untuk atur broker / hubungkan MQTT">
+          <span id="connDot" class="conn-dot"></span>
+          <span id="connLabel">Terputus</span>
+        </div>
+
+        <div class="slider-card">
+          <div class="slider-top"><span>PWM Mobil</span><strong id="pwmVal">200</strong></div>
+          <input id="pwmSlider" type="range" min="0" max="255" value="200" />
+        </div>
+
+        <div class="slider-card">
+          <div class="slider-top"><span>Kecepatan Servo</span><strong id="stepVal">2°</strong></div>
+          <input id="stepSlider" type="range" min="1" max="15" value="2" />
+        </div>
+
+        <div class="center-actions">
+          <button id="chartBtn" class="chart-btn" type="button">📈 Grafik Suhu</button>
+          <button id="wifiSetupBtn" class="wifi-setup-btn" type="button" title="Paksa masuk mode ganti hotspot / TIM_TAKSAKA_SETUP">📶 Ganti Wi-Fi</button>
+          <button id="swapBtn" class="swap-btn" type="button">⇄ Tukar sisi</button>
+        </div>
+      </div>
+
+      <div class="pad-card right-zone">
+        <div class="face-grid">
+          <div></div>
+          <button class="face-btn tri" data-arm="naik" type="button"><span class="face-glyph">△</span><span class="dir-label">NAIK</span></button>
+          <div></div>
+
+          <button class="face-btn sqr" data-arm="buka" type="button"><span class="face-glyph">□</span><span class="dir-label">BUKA</span></button>
+          <div></div>
+          <button class="face-btn cir" data-arm="tutup" type="button"><span class="face-glyph">○</span><span class="dir-label">TUTUP</span></button>
+
+          <div></div>
+          <button class="face-btn crs" data-arm="turun" type="button"><span class="face-glyph">✕</span><span class="dir-label">TURUN</span></button>
+          <div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Lihat & Hapus Semua File Log -->
+  <div id="logModal" class="chart-modal" role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div id="logModalTitle" class="chart-title">Semua Berkas Log MicroSD</div>
+        <div class="chart-controls">
+          <button id="selectAllLogBtn" class="chart-action-btn" type="button">Pilih Semua</button>
+          <button id="refreshLogBtn" class="chart-action-btn primary-btn" type="button">Muat Ulang</button>
+          <button id="deleteLogBtn" class="chart-action-btn danger-btn" type="button">🗑 Hapus File</button>
+          <button id="closeLogBtn" class="chart-action-btn close-btn" type="button">✕ Tutup</button>
+        </div>
+      </div>
+
+      <div class="log-meta-row">
+        <span id="logTargetInfo">Dilihat: - | Dicentang: 0 | IP: -</span>
+        <span id="logStatusMsg" style="color:#93c5fd;">Siap</span>
+      </div>
+
+      <div class="log-body-grid">
+        <div id="logFileList" class="log-file-list">
+          <div style="color:#9aa7c2;font-size:11px;padding:8px;">Memuat daftar file...</div>
+        </div>
+        <div id="logContentBox" class="log-content-box">Pilih salah satu file di samping untuk melihat isinya.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Grafik Suhu Objek & Suhu Sekitar -->
+  <div id="chartModal" class="chart-modal" role="dialog" aria-modal="true" aria-labelledby="chartModalTitle">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div id="chartModalTitle" class="chart-title">Grafik Suhu Objek &amp; Suhu Sekitar</div>
+        <div class="chart-legend">
+          <span class="legend-item">
+            <span class="legend-swatch" style="background:#f87171;"></span>Objek (°C)
+          </span>
+          <span class="legend-item">
+            <span class="legend-swatch" style="background:#38bdf8;"></span>Sekitar (°C)
+          </span>
+        </div>
+        <div class="chart-controls">
+          <button id="liveChartBtn" class="chart-action-btn live-active" type="button">Live: ON</button>
+          <button id="clearChartBtn" class="chart-action-btn" type="button">Reset</button>
+          <button id="closeChartBtn" class="chart-action-btn close-btn" type="button">✕ Tutup</button>
+        </div>
+      </div>
+
+      <div class="chart-query-row">
+        <label for="timeSearchInput" class="chart-query-label">Cek Waktu (JJ:MM:DD / MM:DD / DD):</label>
+        <input
+          id="timeSearchInput"
+          class="chart-time-input"
+          type="text"
+          placeholder="cth: 00:49:10 atau 00:49"
+          autocomplete="off"
+        />
+        <button id="searchTimeBtn" class="chart-action-btn primary-btn" type="button">Cari</button>
+        <button id="nearestTimeBtn" class="chart-action-btn" type="button">Terdekat</button>
+        <span id="timeSearchStatus" class="chart-query-status"></span>
+      </div>
+
+      <div class="chart-inspect-bar">
+        <span id="chartInspectText">Ketik waktu di atas atau klik/sentuh kurva untuk melihat suhu pada waktu tertentu.</span>
+        <span id="chartInspectHint" style="color:#94a3b8;">Jendela: 60 titik</span>
+      </div>
+
+      <div class="chart-canvas-wrap">
+        <canvas id="tempChartCanvas"></canvas>
+        <div id="chartTooltip" class="chart-tooltip"></div>
+      </div>
+
+      <div class="chart-scroll-row">
+        <span>Lebih lama</span>
+        <input id="chartHistorySlider" type="range" min="0" max="0" value="0" />
+        <span>Terbaru</span>
+      </div>
+
+      <div class="chart-footer">
+        <span id="chartSummary">Menunggu data telemetri MQTT...</span>
+        <span id="chartCount">0 / 300 sampel</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="mqttDrawer" class="mqtt-drawer open">
+    <input id="brokerUrl" type="text" value="wss://broker.emqx.io:8084" size="26" />
+    <input id="topicBase" type="text" value="taksaka/u1-k9p4" size="15" />
+    <input id="cmdKeyInput" type="password" value="" size="20" placeholder="Kunci Rahasia" autocomplete="off" />
+    <button id="connectNowBtn" type="button">Hubungkan</button>
+  </div>
+
+  <script>
+    let client = null;
+    let heartbeatTimer = null;
+
+    let latestEspIp = "";
+    let latestLogFile = "";
+    let sdFileList = [];
+    let activeSdFile = "";
+    let selectedSdFile = "";
+    let checkedSdFiles = new Set();
+
+    const MAX_SAMPLES = 300;
+    const WINDOW_SIZE = 60;
+    const tempHistory = [];
+
+    let followLive = true;
+    let viewEndIndex = 0;
+    let selectedSampleIdx = null;
+    let lastPlotGeom = null;
+
+    const state = {
+      dir: "stop",
+      arm: "netral",
+      pwm: 200,
+      step: 2,
+      swapped: false
+    };
+
+    const stage = document.getElementById("stage");
+    const connDot = document.getElementById("connDot");
+    const connLabel = document.getElementById("connLabel");
+    const mqttDrawer = document.getElementById("mqttDrawer");
+    const pwmSlider = document.getElementById("pwmSlider");
+    const stepSlider = document.getElementById("stepSlider");
+    const pwmVal = document.getElementById("pwmVal");
+    const stepVal = document.getElementById("stepVal");
+    const wifiSetupBtn = document.getElementById("wifiSetupBtn");
+    const uiIp = document.getElementById("uiIp");
+
+    const uiFile = document.getElementById("uiFile");
+    const logModal = document.getElementById("logModal");
+    const selectAllLogBtn = document.getElementById("selectAllLogBtn");
+    const refreshLogBtn = document.getElementById("refreshLogBtn");
+    const deleteLogBtn = document.getElementById("deleteLogBtn");
+    const closeLogBtn = document.getElementById("closeLogBtn");
+    const logTargetInfo = document.getElementById("logTargetInfo");
+    const logStatusMsg = document.getElementById("logStatusMsg");
+    const logFileList = document.getElementById("logFileList");
+    const logContentBox = document.getElementById("logContentBox");
+
+    const chartModal = document.getElementById("chartModal");
+    const chartBtn = document.getElementById("chartBtn");
+    const closeChartBtn = document.getElementById("closeChartBtn");
+    const clearChartBtn = document.getElementById("clearChartBtn");
+    const liveChartBtn = document.getElementById("liveChartBtn");
+    const timeSearchInput = document.getElementById("timeSearchInput");
+    const searchTimeBtn = document.getElementById("searchTimeBtn");
+    const nearestTimeBtn = document.getElementById("nearestTimeBtn");
+    const timeSearchStatus = document.getElementById("timeSearchStatus");
+    const chartHistorySlider = document.getElementById("chartHistorySlider");
+    const tempChartCanvas = document.getElementById("tempChartCanvas");
+    const chartTooltip = document.getElementById("chartTooltip");
+    const chartInspectText = document.getElementById("chartInspectText");
+    const chartInspectHint = document.getElementById("chartInspectHint");
+    const chartSummary = document.getElementById("chartSummary");
+    const chartCount = document.getElementById("chartCount");
+
+    function requestLandscapeLock() {
+      if (screen.orientation && typeof screen.orientation.lock === "function") {
+        screen.orientation.lock("landscape").catch(() => {});
+      }
+    }
+
+    window.addEventListener("orientationchange", () => {
+      resetNeutral();
+      if (chartModal.classList.contains("open")) {
+        setTimeout(drawTempChart, 120);
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      if (chartModal.classList.contains("open")) {
+        drawTempChart();
+      }
+    });
+
+    function normalizeBrokerWsUrl(rawUrl) {
+      let u = (rawUrl || "wss://broker.emqx.io:8084").trim();
+      if (u === "wss://broker.emqx.io:8084" || u === "ws://broker.emqx.io:8083") {
+        return `${u}/mqtt`;
+      }
+      return u;
+    }
+
+    function setFlag(id, ok) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = ok ? "✓" : "✗";
+      el.className = ok ? "ok-mark" : "bad-mark";
+    }
+
+    function setConnUI(connected, text) {
+      connDot.classList.toggle("on", connected);
+      connLabel.textContent = text;
+      setFlag("stWiFi", connected);
+    }
+
+    function updateEspIpDisplay(newIp) {
+      const cleanIp = String(newIp || "").trim();
+      const prevIp = latestEspIp;
+      latestEspIp = cleanIp;
+
+      if (!cleanIp || cleanIp === "0.0.0.0" || cleanIp === "OFFLINE") {
+        uiIp.textContent = "IP: -";
+      } else {
+        uiIp.textContent = `IP: ${cleanIp}`;
+      }
+
+      syncLogModalHeader();
+
+      if (cleanIp && cleanIp !== "0.0.0.0" && cleanIp !== "OFFLINE" && cleanIp !== prevIp && logModal.classList.contains("open")) {
+        refreshAllSdFiles(true);
+      }
+    }
+
+    function getCmdKey() {
+      const el = document.getElementById("cmdKeyInput");
+      return (el && el.value ? el.value : "").trim();
+    }
+
+    function publishWifiSetupCmd() {
+      if (!client || !client.connected) {
+        alert("MQTT belum terhubung. Hubungkan MQTT terlebih dahulu untuk mengirim perintah ganti hotspot.");
+        return;
+      }
+      const ok = confirm(
+        "Paksa ESP32 masuk ke mode ganti hotspot / TIM_TAKSAKA_SETUP sekarang?\n\n" +
+        "Koneksi Wi-Fi / MQTT saat ini akan terputus saat ESP32 membuka portal setup."
+      );
+      if (!ok) return;
+
+      resetNeutral();
+      const base = (document.getElementById("topicBase").value || "taksaka/u1-k9p4").trim();
+      const payload = JSON.stringify({
+        key: getCmdKey(),
+        action: "wifi_setup",
+        dir: "stop",
+        arm: "netral",
+        ts: Date.now()
+      });
+      client.publish(`${base}/cmd`, payload, { qos: 1, retain: false });
+      setConnUI(false, "Meminta Setup Wi-Fi...");
+    }
+
+    wifiSetupBtn.addEventListener("click", publishWifiSetupCmd);
+
+    function normalizeLogPath(raw) {
+      let s = (raw || "").trim();
+      if (!s || s === "-") return "";
+      if (!s.startsWith("/")) s = "/" + s;
+      return s;
+    }
+
+    function formatBytes(bytes) {
+      const n = Number(bytes || 0);
+      if (n < 1024) return `${n} B`;
+      return `${(n / 1024).toFixed(1)} KB`;
+    }
+
+    function updateDeleteButtonLabel() {
+      const n = checkedSdFiles.size;
+      deleteLogBtn.textContent = n > 0 ? `🗑 Hapus (${n})` : "🗑 Hapus File";
+      const allChecked = sdFileList.length > 0 && sdFileList.every((f) => checkedSdFiles.has(f.name));
+      selectAllLogBtn.textContent = allChecked ? "Batal Pilih" : "Pilih Semua";
+    }
+
+    function syncLogModalHeader() {
+      const fileLabel = selectedSdFile || "-";
+      const ipLabel = latestEspIp || "belum diterima";
+      const checkedCount = checkedSdFiles.size;
+      logTargetInfo.textContent = `Dilihat: ${fileLabel} | Dicentang: ${checkedCount} | IP: ${ipLabel}`;
+      updateDeleteButtonLabel();
+    }
+
+    function renderSdFileList() {
+      syncLogModalHeader();
+      if (!sdFileList || sdFileList.length === 0) {
+        logFileList.innerHTML = `<div style="color:#9aa7c2;font-size:11px;padding:8px;">Tidak ada berkas .csv di microSD.</div>`;
+        return;
+      }
+
+      logFileList.innerHTML = "";
+      sdFileList.forEach((f) => {
+        const isSel = f.name === selectedSdFile;
+        const isAct = activeSdFile && f.name === normalizeLogPath(activeSdFile);
+        const isChecked = checkedSdFiles.has(f.name);
+
+        const row = document.createElement("div");
+        row.className = `log-file-item${isSel ? " selected" : ""}`;
+
+        const leftGroup = document.createElement("div");
+        leftGroup.className = "log-file-left";
+
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.className = "log-checkbox";
+        cb.checked = isChecked;
+        cb.addEventListener("click", (e) => e.stopPropagation());
+        cb.addEventListener("change", () => {
+          if (cb.checked) {
+            checkedSdFiles.add(f.name);
+          } else {
+            checkedSdFiles.delete(f.name);
+          }
+          syncLogModalHeader();
+        });
+
+        const textWrap = document.createElement("div");
+        textWrap.style.minWidth = "0";
+
+        const nameEl = document.createElement("div");
+        nameEl.className = "log-file-name";
+        nameEl.textContent = f.name;
+
+        const subEl = document.createElement("div");
+        subEl.className = "log-file-sub";
+        subEl.textContent = formatBytes(f.size);
+
+        textWrap.appendChild(nameEl);
+        textWrap.appendChild(subEl);
+
+        leftGroup.appendChild(cb);
+        leftGroup.appendChild(textWrap);
+        row.appendChild(leftGroup);
+
+        if (isAct) {
+          const badge = document.createElement("span");
+          badge.className = "log-badge-active";
+          badge.textContent = "Aktif";
+          row.appendChild(badge);
+        }
+
+        row.addEventListener("click", () => {
+          selectedSdFile = f.name;
+          renderSdFileList();
+          loadSelectedLogContent();
+        });
+
+        logFileList.appendChild(row);
+      });
+    }
+
+    async function loadSelectedLogContent() {
+      syncLogModalHeader();
+      const filePath = normalizeLogPath(selectedSdFile);
+      const ip = (latestEspIp || "").trim();
+
+      if (!filePath) {
+        logStatusMsg.style.color = "#93c5fd";
+        logStatusMsg.textContent = "Pilih file";
+        logContentBox.textContent = "Pilih file log dari daftar untuk melihat isinya.";
+        return;
+      }
+
+      if (!ip || ip === "0.0.0.0" || ip === "OFFLINE") {
+        logStatusMsg.style.color = "#fca5a5";
+        logStatusMsg.textContent = "IP ESP32 belum ada";
+        logContentBox.textContent = "Hubungkan MQTT terlebih dahulu agar IP ESP32 diterima dari telemetri.";
+        return;
+      }
+
+      logStatusMsg.style.color = "#93c5fd";
+      logStatusMsg.textContent = "Memuat isi...";
+      logContentBox.textContent = `Mengambil isi ${filePath}...`;
+
+      try {
+        const res = await fetch(`http://${ip}:8080/lihat?file=${encodeURIComponent(filePath)}`, {
+          cache: "no-store"
+        });
+        const text = await res.text();
+        if (!res.ok) {
+          logStatusMsg.style.color = "#fca5a5";
+          logStatusMsg.textContent = `Gagal (${res.status})`;
+          logContentBox.textContent = text || "Gagal membaca isi berkas.";
+          return;
+        }
+        logStatusMsg.style.color = "#86efac";
+        logStatusMsg.textContent = "Data dimuat";
+        logContentBox.textContent = text || "(Berkas kosong)";
+      } catch (_) {
+        logStatusMsg.style.color = "#fca5a5";
+        logStatusMsg.textContent = "Koneksi gagal";
+        logContentBox.textContent =
+          "Tidak bisa menghubungi perangkat di jaringan lokal.\n" +
+          "Pastikan HP/laptop terhubung ke Wi-Fi yang sama dengan ESP32 dan LogWeb.h aktif.";
+      }
+    }
+
+    async function refreshAllSdFiles(autoLoadFirst = true) {
+      syncLogModalHeader();
+      const ip = (latestEspIp || "").trim();
+
+      if (!ip || ip === "0.0.0.0" || ip === "OFFLINE") {
+        sdFileList = [];
+        checkedSdFiles.clear();
+        renderSdFileList();
+        logStatusMsg.style.color = "#fca5a5";
+        logStatusMsg.textContent = "IP ESP32 belum ada";
+        logContentBox.textContent = "Hubungkan MQTT terlebih dahulu agar IP ESP32 diterima dari telemetri.";
+        return;
+      }
+
+      logStatusMsg.style.color = "#93c5fd";
+      logStatusMsg.textContent = "Mengambil daftar file...";
+
+      try {
+        const res = await fetch(`http://${ip}:8080/daftar`, { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          logStatusMsg.style.color = "#fca5a5";
+          logStatusMsg.textContent = "Gagal daftar file";
+          logContentBox.textContent = data.error || "Gagal memuat daftar file dari microSD.";
+          return;
+        }
+
+        activeSdFile = normalizeLogPath(data.active || latestLogFile);
+        sdFileList = Array.isArray(data.files) ? data.files : [];
+
+        const validNames = new Set(sdFileList.map((f) => f.name));
+        checkedSdFiles = new Set([...checkedSdFiles].filter((name) => validNames.has(name)));
+
+        const stillExists = sdFileList.some((f) => f.name === selectedSdFile);
+        if (!stillExists) {
+          if (activeSdFile && sdFileList.some((f) => f.name === activeSdFile)) {
+            selectedSdFile = activeSdFile;
+          } else if (sdFileList.length > 0) {
+            selectedSdFile = sdFileList[sdFileList.length - 1].name;
+          } else {
+            selectedSdFile = "";
+          }
+        }
+
+        renderSdFileList();
+        logStatusMsg.style.color = "#86efac";
+        logStatusMsg.textContent = `${sdFileList.length} file ditemukan`;
+
+        if (autoLoadFirst && selectedSdFile) {
+          await loadSelectedLogContent();
+        } else if (!selectedSdFile) {
+          logContentBox.textContent = "Tidak ada berkas log di microSD.";
+        }
+      } catch (_) {
+        logStatusMsg.style.color = "#fca5a5";
+        logStatusMsg.textContent = "Koneksi gagal";
+        logContentBox.textContent =
+          "Tidak bisa memuat daftar file dari perangkat.\n" +
+          "Pastikan HP/laptop berada di Wi-Fi yang sama dengan ESP32.";
+      }
+    }
+
+    async function deleteSelectedLogFiles() {
+      const ip = (latestEspIp || "").trim();
+      let targets = [...checkedSdFiles].map(normalizeLogPath).filter(Boolean);
+
+      if (targets.length === 0 && selectedSdFile) {
+        const single = normalizeLogPath(selectedSdFile);
+        if (single) targets = [single];
+      }
+
+      if (targets.length === 0) {
+        logStatusMsg.style.color = "#fca5a5";
+        logStatusMsg.textContent = "Centang atau pilih file dulu";
+        return;
+      }
+
+      if (!ip || ip === "0.0.0.0" || ip === "OFFLINE") {
+        logStatusMsg.style.color = "#fca5a5";
+        logStatusMsg.textContent = "IP ESP32 belum ada";
+        return;
+      }
+
+      const pesanKonfirmasi =
+        targets.length === 1
+          ? `Hapus berkas ${targets[0]} dari microSD?`
+          : `Hapus ${targets.length} berkas terpilih dari microSD?\n\n${targets.join("\n")}`;
+
+      if (!confirm(pesanKonfirmasi)) {
+        return;
+      }
+
+      logStatusMsg.style.color = "#fca5a5";
+      logStatusMsg.textContent = `Menghapus ${targets.length} file...`;
+
+      const params = new URLSearchParams();
+      targets.forEach((f) => params.append("file", f));
+
+      try {
+        const res = await fetch(`http://${ip}:8080/hapus`, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+          body: params.toString()
+        });
+        const text = await res.text();
+        if (!res.ok) {
+          logStatusMsg.style.color = "#fca5a5";
+          logStatusMsg.textContent = `Gagal (${res.status})`;
+          logContentBox.textContent = text || "Gagal menghapus berkas.";
+          return;
+        }
+
+        targets.forEach((target) => {
+          checkedSdFiles.delete(target);
+          if (normalizeLogPath(latestLogFile) === target) {
+            latestLogFile = "";
+            uiFile.textContent = "File: -";
+          }
+          if (normalizeLogPath(selectedSdFile) === target) {
+            selectedSdFile = "";
+          }
+        });
+
+        logContentBox.textContent = `${text}\nDaftar file diperbarui...`;
+        await refreshAllSdFiles(true);
+      } catch (_) {
+        logStatusMsg.style.color = "#fca5a5";
+        logStatusMsg.textContent = "Gagal hapus";
+        logContentBox.textContent = "Gagal menghubungi perangkat untuk menghapus berkas.";
+      }
+    }
+
+    selectAllLogBtn.addEventListener("click", () => {
+      if (sdFileList.length === 0) return;
+      const allChecked = sdFileList.every((f) => checkedSdFiles.has(f.name));
+      if (allChecked) {
+        checkedSdFiles.clear();
+      } else {
+        sdFileList.forEach((f) => checkedSdFiles.add(f.name));
+      }
+      renderSdFileList();
+    });
+
+    uiFile.addEventListener("click", () => {
+      resetNeutral();
+      if (!selectedSdFile && latestLogFile) {
+        selectedSdFile = normalizeLogPath(latestLogFile);
+      }
+      logModal.classList.add("open");
+      refreshAllSdFiles(true);
+    });
+
+    refreshLogBtn.addEventListener("click", () => refreshAllSdFiles(true));
+    deleteLogBtn.addEventListener("click", deleteSelectedLogFiles);
+    closeLogBtn.addEventListener("click", () => logModal.classList.remove("open"));
+    logModal.addEventListener("click", (e) => {
+      if (e.target === logModal) logModal.classList.remove("open");
+    });
+
+    function parseTimeToSeconds(raw) {
+      if (!raw) return null;
+      const clean = raw.trim().replace(/\./g, ":");
+      const parts = clean.split(":").map((p) => p.trim());
+      if (parts.length < 1 || parts.length > 3) return null;
+      if (parts.some((p) => p === "" || !/^\d+$/.test(p))) return null;
+
+      const nums = parts.map(Number);
+      if (nums.length === 3) {
+        const [hh, mm, ss] = nums;
+        if (mm > 59 || ss > 59) return null;
+        return hh * 3600 + mm * 60 + ss;
+      }
+      if (nums.length === 2) {
+        const [mm, ss] = nums;
+        if (mm > 59 || ss > 59) return null;
+        return mm * 60 + ss;
+      }
+      const secOnly = nums[0];
+      if (secOnly > 59) return null;
+      return secOnly;
+    }
+
+    function getItemSeconds(item, mode) {
+      const parsed = parseTimeToSeconds(item.time);
+      if (parsed === null) return null;
+      if (mode === "hms") return parsed;
+      if (mode === "ms") return parsed % 3600;
+      return parsed % 60;
+    }
+
+    function findSampleByTime(queryStr, allowNearest = false) {
+      if (tempHistory.length === 0) {
+        return { index: -1, reason: "Belum ada data terekam." };
+      }
+      const clean = (queryStr || "").trim().replace(/\./g, ":");
+      if (!clean) {
+        return { index: -1, reason: "Ketik waktu terlebih dahulu." };
+      }
+
+      const exactIdx = tempHistory.findIndex((it) => it.time === clean || it.time.startsWith(clean));
+      if (exactIdx !== -1) {
+        return { index: exactIdx, exact: true, query: clean };
+      }
+
+      const parts = clean.split(":").filter((p) => p.trim() !== "");
+      const mode = parts.length === 3 ? "hms" : (parts.length === 2 ? "ms" : "s");
+      const targetSec = parseTimeToSeconds(clean);
+      if (targetSec === null) {
+        return { index: -1, reason: "Format waktu tidak valid (pakai JJ:MM:DD, MM:DD, atau DD)." };
+      }
+
+      let bestIdx = -1;
+      let bestDiff = Infinity;
+      tempHistory.forEach((it, idx) => {
+        const itemSec = getItemSeconds(it, mode);
+        if (itemSec === null) return;
+        const diff = Math.abs(itemSec - targetSec);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestIdx = idx;
+        }
+      });
+
+      if (bestIdx !== -1 && bestDiff === 0) {
+        return { index: bestIdx, exact: true, diffSec: 0, query: clean };
+      }
+
+      const firstT = tempHistory[0].time;
+      const lastT = tempHistory[tempHistory.length - 1].time;
+
+      if (!allowNearest) {
+        return {
+          index: -1,
+          reason: `"${clean}" tidak ada di data (${firstT} – ${lastT}). Klik Terdekat jika ingin melompat.`
+        };
+      }
+
+      if (bestIdx === -1) {
+        return { index: -1, reason: "Waktu tidak ditemukan pada sampel." };
+      }
+
+      return { index: bestIdx, exact: false, diffSec: bestDiff, query: clean };
+    }
+
+    function applyTimeSearch(allowNearest) {
+      const res = findSampleByTime(timeSearchInput.value, allowNearest);
+      if (res.index === -1) {
+        timeSearchStatus.style.color = "#fca5a5";
+        timeSearchStatus.textContent = res.reason;
+        return;
+      }
+
+      selectedSampleIdx = res.index;
+      followLive = false;
+      viewEndIndex = Math.min(
+        tempHistory.length,
+        Math.max(Math.min(WINDOW_SIZE, tempHistory.length), res.index + Math.floor(WINDOW_SIZE / 2))
+      );
+      updateLiveButtonUI();
+      syncHistorySlider();
+
+      const matched = tempHistory[res.index];
+      timeSearchStatus.style.color = "#86efac";
+      if (res.exact) {
+        timeSearchStatus.textContent = `Ditemukan: ${matched.time}`;
+      } else {
+        timeSearchStatus.textContent = `Terdekat: ${matched.time} (selisih ${res.diffSec}d)`;
+      }
+
+      drawTempChart();
+    }
+
+    function syncHistorySlider() {
+      const minEnd = Math.min(WINDOW_SIZE, tempHistory.length);
+      const maxEnd = tempHistory.length;
+      if (tempHistory.length === 0) {
+        chartHistorySlider.min = 0;
+        chartHistorySlider.max = 0;
+        chartHistorySlider.value = 0;
+        viewEndIndex = 0;
+        return;
+      }
+      chartHistorySlider.min = minEnd;
+      chartHistorySlider.max = maxEnd;
+      if (followLive || viewEndIndex <= 0 || viewEndIndex > maxEnd) {
+        viewEndIndex = maxEnd;
+      } else if (viewEndIndex < minEnd) {
+        viewEndIndex = minEnd;
+      }
+      chartHistorySlider.value = String(viewEndIndex);
+    }
+
+    function updateLiveButtonUI() {
+      liveChartBtn.textContent = followLive ? "Live: ON" : "Live: OFF";
+      liveChartBtn.classList.toggle("live-active", followLive);
+    }
+
+    function updateTooltipPosition(xPx, yPx, plotW, plotH) {
+      const tipW = chartTooltip.offsetWidth || 165;
+      const tipH = chartTooltip.offsetHeight || 58;
+      let left = xPx + 10;
+      if (left + tipW > plotW - 6) {
+        left = Math.max(48, xPx - tipW - 10);
+      }
+      let top = yPx - tipH - 8;
+      if (top < 8) {
+        top = Math.min(plotH - tipH + 8, yPx + 10);
+      }
+      chartTooltip.style.left = `${Math.round(left)}px`;
+      chartTooltip.style.top = `${Math.round(top)}px`;
+    }
+
+    function updateInspectReadout(markerCoords = null) {
+      if (selectedSampleIdx === null || selectedSampleIdx < 0 || selectedSampleIdx >= tempHistory.length) {
+        chartInspectText.textContent = "Ketik waktu di atas atau klik/sentuh kurva untuk melihat suhu pada waktu tertentu.";
+        chartTooltip.classList.remove("visible");
+        return;
+      }
+      const item = tempHistory[selectedSampleIdx];
+      const objStr = item.obj !== null && item.obj !== undefined ? `${item.obj.toFixed(1)}°C` : "--.-°C";
+      const ambStr = item.amb !== null && item.amb !== undefined ? `${item.amb.toFixed(1)}°C` : "--.-°C";
+      chartInspectText.innerHTML =
+        `Waktu <strong>${item.time}</strong> (Titik #${selectedSampleIdx + 1}) → ` +
+        `<strong style="color:#f87171;">Objek: ${objStr}</strong> | ` +
+        `<strong style="color:#38bdf8;">Sekitar: ${ambStr}</strong>`;
+
+      if (markerCoords && chartModal.classList.contains("open")) {
+        chartTooltip.innerHTML =
+          `<div class="chart-tooltip-time">🕒 ${item.time} (#${selectedSampleIdx + 1})</div>` +
+          `<div><span style="color:#f87171;">● Objek:</span> <strong>${objStr}</strong></div>` +
+          `<div><span style="color:#38bdf8;">● Sekitar:</span> <strong>${ambStr}</strong></div>`;
+        chartTooltip.classList.add("visible");
+        requestAnimationFrame(() => {
+          updateTooltipPosition(markerCoords.x, markerCoords.y, markerCoords.plotW, markerCoords.plotH);
+        });
+      } else {
+        chartTooltip.classList.remove("visible");
+      }
+    }
+
+    function recordTempSample(objVal, ambVal, labelTime) {
+      const hasObj = objVal !== undefined && !Number.isNaN(Number(objVal));
+      const hasAmb = ambVal !== undefined && !Number.isNaN(Number(ambVal));
+      if (!hasObj && !hasAmb) return;
+
+      const last = tempHistory.length > 0 ? tempHistory[tempHistory.length - 1] : null;
+      const obj = hasObj ? Number(objVal) : (last ? last.obj : null);
+      const amb = hasAmb ? Number(ambVal) : (last ? last.amb : null);
+
+      const now = new Date();
+      const fallbackTime = now.toTimeString().slice(0, 8);
+
+      tempHistory.push({
+        obj,
+        amb,
+        time: labelTime || fallbackTime
+      });
+
+      if (tempHistory.length > MAX_SAMPLES) {
+        tempHistory.shift();
+        if (selectedSampleIdx !== null) {
+          selectedSampleIdx = selectedSampleIdx > 0 ? selectedSampleIdx - 1 : 0;
+        }
+        if (!followLive && viewEndIndex > WINDOW_SIZE) {
+          viewEndIndex = Math.max(WINDOW_SIZE, viewEndIndex - 1);
+        }
+      }
+
+      if (followLive) {
+        selectedSampleIdx = tempHistory.length - 1;
+      }
+
+      syncHistorySlider();
+
+      if (chartModal.classList.contains("open")) {
+        drawTempChart();
+      }
+    }
+
+    function drawSeries(ctx, sliceItems, getter, color, minTemp, maxTemp, startIdx, endIdx, padLeft, padTop, plotW, plotH) {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      let started = false;
+      ctx.beginPath();
+      sliceItems.forEach((item, localIdx) => {
+        const pt = getter(item);
+        if (pt === null || pt === undefined || Number.isNaN(pt)) {
+          started = false;
+          return;
+        }
+        const ratioX = sliceItems.length > 1 ? localIdx / (sliceItems.length - 1) : 0.5;
+        const ratioY = (pt - minTemp) / (maxTemp - minTemp || 1);
+        const x = padLeft + ratioX * plotW;
+        const y = padTop + (1 - Math.max(0, Math.min(1, ratioY))) * plotH;
+        if (!started) {
+          ctx.moveTo(x, y);
+          started = true;
+        } else {
+          ctx.lineTo(x, y);
+        }
+      });
+      ctx.stroke();
+
+      let markerPoint = null;
+      if (selectedSampleIdx !== null && selectedSampleIdx >= startIdx && selectedSampleIdx < endIdx) {
+        const localIdx = selectedSampleIdx - startIdx;
+        const pt = getter(sliceItems[localIdx]);
+        if (pt !== null && pt !== undefined && !Number.isNaN(pt)) {
+          const ratioX = sliceItems.length > 1 ? localIdx / (sliceItems.length - 1) : 0.5;
+          const ratioY = (pt - minTemp) / (maxTemp - minTemp || 1);
+          const x = padLeft + ratioX * plotW;
+          const y = padTop + (1 - Math.max(0, Math.min(1, ratioY))) * plotH;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          markerPoint = { x, y };
+        }
+      }
+      ctx.restore();
+      return markerPoint;
+    }
+
+    function drawTempChart() {
+      const rect = tempChartCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      tempChartCanvas.width = Math.round(rect.width * dpr);
+      tempChartCanvas.height = Math.round(rect.height * dpr);
+
+      const ctx = tempChartCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const w = rect.width;
+      const h = rect.height;
+      const padLeft = 42;
+      const padRight = 14;
+      const padTop = 14;
+      const padBottom = 24;
+      const plotW = Math.max(10, w - padLeft - padRight);
+      const plotH = Math.max(10, h - padTop - padBottom);
+
+      ctx.clearRect(0, 0, w, h);
+
+      syncHistorySlider();
+
+      const endIdx = tempHistory.length;
+      const effectiveEnd = followLive ? endIdx : Math.min(endIdx, Math.max(Math.min(WINDOW_SIZE, endIdx), viewEndIndex));
+      const startIdx = Math.max(0, effectiveEnd - WINDOW_SIZE);
+      const sliceItems = tempHistory.slice(startIdx, effectiveEnd);
+
+      lastPlotGeom = {
+        padLeft,
+        padTop,
+        plotW,
+        plotH,
+        startIdx,
+        effectiveEnd,
+        count: sliceItems.length
+      };
+
+      const objSeries = sliceItems.map((item) => item.obj);
+      const ambSeries = sliceItems.map((item) => item.amb);
+      const allVals = [...objSeries, ...ambSeries].filter((v) => v !== null && v !== undefined && !Number.isNaN(v));
+
+      let minTemp = 20;
+      let maxTemp = 55;
+      if (allVals.length > 0) {
+        const rawMin = Math.min(...allVals);
+        const rawMax = Math.max(...allVals);
+        const span = Math.max(4, rawMax - rawMin);
+        minTemp = Math.floor((rawMin - span * 0.15) / 2) * 2;
+        maxTemp = Math.ceil((rawMax + span * 0.15) / 2) * 2;
+        if (maxTemp - minTemp < 6) maxTemp = minTemp + 6;
+      }
+
+      const rows = 4;
+      ctx.font = "10px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      for (let r = 0; r <= rows; r++) {
+        const frac = r / rows;
+        const y = padTop + frac * plotH;
+        const val = maxTemp - frac * (maxTemp - minTemp);
+
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.14)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(padLeft + plotW, y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillText(`${val.toFixed(0)}°`, padLeft - 6, y);
+      }
+
+      if (45 >= minTemp && 45 <= maxTemp) {
+        const y45 = padTop + (1 - (45 - minTemp) / (maxTemp - minTemp)) * plotH;
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "rgba(248, 113, 113, 0.45)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y45);
+        ctx.lineTo(padLeft + plotW, y45);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (sliceItems.length === 0) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "12px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Belum ada data suhu masuk dari MQTT", padLeft + plotW / 2, padTop + plotH / 2);
+        chartSummary.textContent = "Hubungkan MQTT dan tunggu telemetri masuk";
+        chartCount.textContent = `0 / ${MAX_SAMPLES} sampel`;
+        chartInspectHint.textContent = `Jendela: ${WINDOW_SIZE} titik`;
+        updateInspectReadout(null);
+        return;
+      }
+
+      if (selectedSampleIdx !== null && selectedSampleIdx >= startIdx && selectedSampleIdx < effectiveEnd) {
+        const localIdx = selectedSampleIdx - startIdx;
+        const ratioX = sliceItems.length > 1 ? localIdx / (sliceItems.length - 1) : 0.5;
+        const x = padLeft + ratioX * plotW;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(226, 232, 240, 0.5)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(x, padTop);
+        ctx.lineTo(x, padTop + plotH);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const ambMarker = drawSeries(ctx, sliceItems, (d) => d.amb, "#38bdf8", minTemp, maxTemp, startIdx, effectiveEnd, padLeft, padTop, plotW, plotH);
+      const objMarker = drawSeries(ctx, sliceItems, (d) => d.obj, "#f87171", minTemp, maxTemp, startIdx, effectiveEnd, padLeft, padTop, plotW, plotH);
+      const activeMarker = objMarker || ambMarker;
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "10px system-ui, sans-serif";
+      ctx.textBaseline = "top";
+      const firstIdx = 0;
+      const midIdx = Math.floor((sliceItems.length - 1) / 2);
+      const lastIdx = sliceItems.length - 1;
+
+      ctx.textAlign = "left";
+      ctx.fillText(sliceItems[firstIdx].time, padLeft, padTop + plotH + 5);
+
+      if (lastIdx > 1) {
+        ctx.textAlign = "center";
+        ctx.fillText(sliceItems[midIdx].time, padLeft + plotW * 0.5, padTop + plotH + 5);
+      }
+
+      ctx.textAlign = "right";
+      ctx.fillText(sliceItems[lastIdx].time, padLeft + plotW, padTop + plotH + 5);
+
+      const latestOverall = tempHistory[tempHistory.length - 1];
+      const objStr = latestOverall.obj !== null ? `${latestOverall.obj.toFixed(1)}°C` : "--.-°C";
+      const ambStr = latestOverall.amb !== null ? `${latestOverall.amb.toFixed(1)}°C` : "--.-°C";
+      chartSummary.textContent = `Terbaru (${latestOverall.time}) — Objek: ${objStr} | Sekitar: ${ambStr}`;
+      chartCount.textContent = `${tempHistory.length} / ${MAX_SAMPLES} sampel`;
+      chartInspectHint.textContent = `Tampil: #${startIdx + 1}–#${effectiveEnd} dari ${tempHistory.length}`;
+
+      if (activeMarker) {
+        updateInspectReadout({ x: activeMarker.x, y: activeMarker.y, plotW: w, plotH: h });
+      } else {
+        updateInspectReadout(null);
+      }
+    }
+
+    function inspectAtClientX(clientX) {
+      if (!lastPlotGeom || lastPlotGeom.count <= 0) return;
+      const rect = tempChartCanvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const { padLeft, plotW, startIdx, count } = lastPlotGeom;
+
+      const clampedX = Math.max(padLeft, Math.min(padLeft + plotW, x));
+      const ratio = plotW > 0 ? (clampedX - padLeft) / plotW : 0;
+      const localIdx = count > 1 ? Math.round(ratio * (count - 1)) : 0;
+      selectedSampleIdx = startIdx + Math.max(0, Math.min(count - 1, localIdx));
+      if (selectedSampleIdx >= 0 && selectedSampleIdx < tempHistory.length) {
+        timeSearchStatus.style.color = "#93c5fd";
+        timeSearchStatus.textContent = `Dipilih: ${tempHistory[selectedSampleIdx].time}`;
+      }
+      drawTempChart();
+    }
+
+    searchTimeBtn.addEventListener("click", () => applyTimeSearch(false));
+    nearestTimeBtn.addEventListener("click", () => applyTimeSearch(true));
+    timeSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyTimeSearch(false);
+      }
+    });
+
+    tempChartCanvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      inspectAtClientX(e.clientX);
+    });
+
+    tempChartCanvas.addEventListener("pointermove", (e) => {
+      if (e.buttons > 0 || e.pointerType === "touch") {
+        inspectAtClientX(e.clientX);
+      }
+    });
+
+    chartHistorySlider.addEventListener("input", () => {
+      if (tempHistory.length === 0) return;
+      followLive = false;
+      viewEndIndex = Number(chartHistorySlider.value);
+      updateLiveButtonUI();
+      drawTempChart();
+    });
+
+    liveChartBtn.addEventListener("click", () => {
+      followLive = !followLive;
+      if (followLive && tempHistory.length > 0) {
+        viewEndIndex = tempHistory.length;
+        selectedSampleIdx = tempHistory.length - 1;
+      }
+      updateLiveButtonUI();
+      drawTempChart();
+    });
+
+    function openChartModal() {
+      resetNeutral();
+      if (tempHistory.length > 0 && selectedSampleIdx === null) {
+        selectedSampleIdx = tempHistory.length - 1;
+      }
+      updateLiveButtonUI();
+      chartModal.classList.add("open");
+      requestAnimationFrame(() => drawTempChart());
+    }
+
+    function closeChartModal() {
+      chartTooltip.classList.remove("visible");
+      chartModal.classList.remove("open");
+    }
+
+    chartBtn.addEventListener("click", openChartModal);
+    closeChartBtn.addEventListener("click", closeChartModal);
+    chartModal.addEventListener("click", (e) => {
+      if (e.target === chartModal) closeChartModal();
+    });
+    clearChartBtn.addEventListener("click", () => {
+      tempHistory.length = 0;
+      selectedSampleIdx = null;
+      viewEndIndex = 0;
+      followLive = true;
+      timeSearchStatus.textContent = "";
+      chartTooltip.classList.remove("visible");
+      updateLiveButtonUI();
+      syncHistorySlider();
+      drawTempChart();
+    });
+
+    function publishCmd() {
+      if (!client || !client.connected) return;
+      const base = (document.getElementById("topicBase").value || "taksaka/u1-k9p4").trim();
+      const payload = JSON.stringify({
+        key: getCmdKey(),
+        dir: state.dir,
+        arm: state.arm,
+        pwm: Number(state.pwm),
+        step: Number(state.step),
+        ts: Date.now()
+      });
+      client.publish(`${base}/cmd`, payload, { qos: 0, retain: false });
+    }
+
+    function startHeartbeat() {
+      stopHeartbeat();
+      heartbeatTimer = setInterval(() => {
+        if (state.dir !== "stop" || state.arm !== "netral") {
+          publishCmd();
+        }
+      }, 300);
+    }
+
+    function stopHeartbeat() {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+    }
+
+    function resetNeutral() {
+      state.dir = "stop";
+      state.arm = "netral";
+      document.querySelectorAll("[data-dir], [data-arm]").forEach((btn) => btn.classList.remove("active"));
+      publishCmd();
+    }
+
+    function connectMQTT() {
+      requestLandscapeLock();
+
+      if (typeof window.mqtt === "undefined") {
+        setConnUI(false, "MQTT.js gagal muat");
+        return;
+      }
+
+      const rawUrl = (document.getElementById("brokerUrl").value || "wss://broker.emqx.io:8084").trim();
+      const url = normalizeBrokerWsUrl(rawUrl);
+      const base = (document.getElementById("topicBase").value || "taksaka/u1-k9p4").trim();
+
+      if (client) {
+        try { client.end(true); } catch (_) {}
+      }
+
+      setConnUI(false, "Menghubungkan...");
+      client = window.mqtt.connect(url, {
+        clean: true,
+        connectTimeout: 4000,
+        reconnectPeriod: 1500
+      });
+
+      client.on("connect", () => {
+        setConnUI(true, "Terhubung");
+        client.subscribe(`${base}/telemetry`, { qos: 0 });
+        resetNeutral();
+        startHeartbeat();
+      });
+
+      client.on("close", () => {
+        setConnUI(false, "Terputus");
+        resetNeutral();
+      });
+
+      client.on("offline", () => {
+        setConnUI(false, "Terputus");
+      });
+
+      client.on("message", (topic, message) => {
+        if (topic !== `${base}/telemetry`) return;
+        try {
+          const d = JSON.parse(message.toString());
+          if (d.time) document.getElementById("uiTime").textContent = d.time;
+          if (d.date) document.getElementById("uiDate").textContent = d.date;
+          if (d.ip !== undefined) updateEspIpDisplay(d.ip);
+          if (d.log) {
+            latestLogFile = String(d.log).trim();
+            uiFile.textContent = `File: ${latestLogFile}`;
+          }
+          if (d.sd !== undefined) setFlag("stSD", Boolean(d.sd));
+          if (d.rtc !== undefined) setFlag("stRTC", Boolean(d.rtc));
+          if (d.led !== undefined) setFlag("stLED", Boolean(d.led));
+          if (d.wifi !== undefined) setFlag("stWiFi", Boolean(d.wifi));
+
+          const hasObj = d.obj !== undefined && !Number.isNaN(Number(d.obj));
+          const hasAmb = d.amb !== undefined && !Number.isNaN(Number(d.amb));
+
+          if (hasObj) {
+            const objNum = Number(d.obj);
+            const objEl = document.getElementById("uiTempObj");
+            objEl.textContent = `Obj: ${objNum.toFixed(1)}°C`;
+            objEl.classList.toggle("temp-hot", objNum >= 45.0);
+            setFlag("stMLX", true);
+
+            const hsEl = document.getElementById("uiHotspot");
+            if (objNum >= 45.0) {
+              hsEl.textContent = "Hotspot terdeteksi (≥45°C)";
+              hsEl.classList.add("alert");
+            } else {
+              hsEl.textContent = "Hotspot belum ditemukan";
+              hsEl.classList.remove("alert");
+            }
+          }
+
+          if (hasAmb) {
+            document.getElementById("uiTempAmb").textContent = `Sek: ${Number(d.amb).toFixed(1)}°C`;
+          }
+
+          if (hasObj || hasAmb) {
+            recordTempSample(hasObj ? d.obj : undefined, hasAmb ? d.amb : undefined, d.time);
+          }
+        } catch (_) {}
+      });
+    }
+
+    document.getElementById("connToggleBtn").addEventListener("click", () => {
+      mqttDrawer.classList.toggle("open");
+    });
+
+    document.getElementById("connectNowBtn").addEventListener("click", () => {
+      mqttDrawer.classList.remove("open");
+      connectMQTT();
+    });
+
+    document.getElementById("swapBtn").addEventListener("click", () => {
+      state.swapped = !state.swapped;
+      stage.classList.toggle("swapped", state.swapped);
+    });
+
+    document.querySelectorAll("[data-dir]").forEach((btn) => {
+      const dir = btn.dataset.dir;
+      const onPress = (e) => {
+        e.preventDefault();
+        if (btn.hasPointerCapture && !btn.hasPointerCapture(e.pointerId)) {
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        state.dir = dir;
+        document.querySelectorAll("[data-dir]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        publishCmd();
+      };
+      const onRelease = () => {
+        if (state.dir === dir) {
+          state.dir = "stop";
+          btn.classList.remove("active");
+          publishCmd();
+        }
+      };
+      btn.addEventListener("pointerdown", onPress);
+      btn.addEventListener("pointerup", onRelease);
+      btn.addEventListener("pointercancel", onRelease);
+      btn.addEventListener("lostpointercapture", onRelease);
+    });
+
+    document.querySelectorAll("[data-arm]").forEach((btn) => {
+      const arm = btn.dataset.arm;
+      const onPress = (e) => {
+        e.preventDefault();
+        if (btn.hasPointerCapture && !btn.hasPointerCapture(e.pointerId)) {
+          try { btn.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+        state.arm = arm;
+        document.querySelectorAll("[data-arm]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        publishCmd();
+      };
+      const onRelease = () => {
+        if (state.arm === arm) {
+          state.arm = "netral";
+          btn.classList.remove("active");
+          publishCmd();
+        }
+      };
+      btn.addEventListener("pointerdown", onPress);
+      btn.addEventListener("pointerup", onRelease);
+      btn.addEventListener("pointercancel", onRelease);
+      btn.addEventListener("lostpointercapture", onRelease);
+    });
+
+    pwmSlider.addEventListener("input", () => {
+      state.pwm = Number(pwmSlider.value);
+      pwmVal.textContent = state.pwm;
+    });
+    pwmSlider.addEventListener("change", () => {
+      state.pwm = Number(pwmSlider.value);
+      pwmVal.textContent = state.pwm;
+      publishCmd();
+    });
+
+    stepSlider.addEventListener("input", () => {
+      state.step = Number(stepSlider.value);
+      stepVal.textContent = `${state.step}°`;
+    });
+    stepSlider.addEventListener("change", () => {
+      state.step = Number(stepSlider.value);
+      stepVal.textContent = `${state.step}°`;
+      publishCmd();
+    });
+
+    window.addEventListener("blur", resetNeutral);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) resetNeutral();
+    });
+  </script>
+</body>
+</html>
