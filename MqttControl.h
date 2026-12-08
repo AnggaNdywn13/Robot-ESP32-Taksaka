@@ -23,9 +23,9 @@ extern volatile bool failsafeAktif;
 
 static const char* MQTT_BROKER = "broker.emqx.io";
 static const uint16_t MQTT_PORT = 1883;
-static const char* TOPIC_CMD = "taksaka/u1-k9p4/cmd";
-static const char* TOPIC_TELEMETRY = "taksaka/u1-k9p4/telemetry";
-static const char* MQTT_CMD_KEY = "spiderman"; // Ganti dengan kunci rahasia tim kamu
+static const char* TOPIC_CMD = "TOPIC_CMD"; // Misal: taksaka/u1-k9p4/cmd
+static const char* TOPIC_TELEMETRY = "NAMA_TOPIC"; // Misal: taksaka/u1-k9p4/telemetry
+static const char* MQTT_CMD_KEY = "KEY_RAHASIA"; // Ganti dengan kunci rahasia yang kamu mau
 
 inline WiFiClient _mqttNetClient;
 inline PubSubClient _mqttClient(_mqttNetClient);
