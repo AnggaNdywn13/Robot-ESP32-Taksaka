@@ -1,6 +1,6 @@
 # Robot ESP32 Taksaka
 
-Program ini digunakan untuk menjalankan robot karier berbasis **ESP32** yang punya fitur baca suhu tanpa sentuh (**MLX90614**), pencatat waktu (**RTC DS3231**), simpan log ke **MicroSD**, kontrol jarak jauh lewat **MQTT**, dan halaman web untuk cek/hapus file log di MicroSD.
+Program ini digunakan untuk menjalankan robot karier berbasis **ESP32** yang punya fitur Membaca suhu (**MLX90614**), pencatat waktu (**RTC DS3231**), simpan log ke **MicroSD**, kontrol jarak jauh lewat **MQTT**, dan halaman web untuk cek/hapus file log di MicroSD.
 
 ---
 
