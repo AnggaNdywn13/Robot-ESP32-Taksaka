@@ -32,7 +32,7 @@ Program ini digunakan untuk menjalankan robot karier berbasis **ESP32** yang pun
 ## Pinout Singkat
 | Komponen | Pin ESP32 |
 | :--- | :--- |
-| **MicroSD (`CS`)** | GPIO `5` *(SPI: SCK `18`, MISO `19`, MOSI `23`)* |
+| **MicroSD** | CS GPIO `5` *(SPI: SCK `18`, MISO `19`, MOSI `23`)* |
 | **Sensor MLX90614 (`I2C`)** | SDA = GPIO `4`, SCL = GPIO `32` |
 | **RTC DS3231 (`I2C`)** | SDA = GPIO `21`, SCL = GPIO `22` |
 | **LED Suhu** | GPIO `15` |
