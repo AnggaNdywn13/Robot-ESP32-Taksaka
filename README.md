@@ -54,6 +54,6 @@ Program ini digunakan untuk menjalankan robot karier berbasis **ESP32** yang pun
 ## Cara Pakai
 1. Buka **`MLX.ino`** di Arduino IDE (pastikan semua file `.h` berada di satu folder yang sama).
 2. Pilih *board* **ESP32** dan *port* yang sesuai, lalu *upload* program.
-3. Jika belum terhubung ke WiFi/hotspot, sambungkan perangkat ke WiFi **`TIM_TAKSAKA_SETUP`** untuk mengatur jaringan.
+3. Jika belum terhubung ke WiFi/hotspot, sambungkan perangkat ke WiFi **`NAMA_WIFIMANAGER`** untuk mengatur jaringan.
 4. Buka *Serial Monitor* (`115200` baud) untuk memantau status modul, alamat IP, dan koneksi MQTT.
 5. Untuk melihat file log di browser, akses `http://<IP_ESP32>:8080/daftar`.
